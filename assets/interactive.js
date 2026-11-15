@@ -1295,6 +1295,135 @@
     toggles(body, opts, function (i) { b = i; draw(); }, 1);
   };
 
+  /* annualise: a monthly price rise compounded over twelve months. annual = (1 + m)^12 − 1. */
+  FIGS.annualise = function (node, cfg) {
+    var body = frame(node, cfg.title || "What a month of inflation means for a year", cfg.note);
+    var m = cfg.m != null ? cfg.m : 0.4, target = cfg.target || 2, refs = cfg.refs || [];
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function ann(x) { return (Math.pow(1 + x / 100, 12) - 1) * 100; }
+    function draw() {
+      var a = ann(m);
+      node._state = { m: m, ann: a };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(a, 1) + "%</span><span class='fx-big-unit'> a year, if prices rose " + fmt(m, 3) + "% every month</span>";
+      var rows = [{ label: "Your monthly pace, for a year", v: a, me: true }, { label: "The Fed's target", v: target }];
+      refs.forEach(function (r) { rows.push({ label: r.label + " (" + fmt(r.m, 1) + "% a month)", v: ann(r.m) }); });
+      bars(bx, rows, 10, function (v) { return fmt(v, 1) + "%"; });
+      out.innerHTML = a > target + 0.05 ? "This pace is <strong>" + fmt(a / target, 1) + " times</strong> the target." : a < target - 0.05 ? "This pace is below the target." : "This pace is on the target.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Monthly rise in prices", 0, 0.8, 0.005, m, function (v) { m = v; draw(); }, function (v) { return fmt(v, 3) + "%"; });
+  };
+
+  /* bustdamage: who absorbs a fall in asset values. Owners lose first, up to their equity; lenders lose the rest. Illustrative. */
+  FIGS.bustdamage = function (node, cfg) {
+    var body = frame(node, cfg.title || "Who pays when a boom busts?", cfg.note);
+    var V = cfg.value || 1000, fall = cfg.fall || 40, debt = cfg.debt || 20;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var loss = V * fall / 100, cushion = V * (1 - debt / 100), owners = Math.min(loss, cushion), lenders = Math.max(0, loss - cushion);
+      node._state = { fall: fall, debt: debt, owners: owners, lenders: lenders, credit: lenders * 100 / V };
+      big.innerHTML = "<span class='fx-big-num'>$" + fmt(lenders) + "bn</span><span class='fx-big-unit'> lost by lenders, out of $" + fmt(loss) + "bn of total losses</span>";
+      bars(bx, [{ label: "Lost by owners (shareholders)", v: owners }, { label: "Lost by lenders (banks, bond funds)", v: lenders, me: true }, { label: "Owners' cushion before the fall", v: cushion }], V, function (v) { return "$" + fmt(v) + "bn"; });
+      out.innerHTML = lenders > 0 ? "The fall is bigger than the owners' cushion, so <strong>lenders take losses</strong>. Lenders are themselves borrowers, so losses can spread." : "Owners absorb the whole fall. <strong>Lenders are repaid in full.</strong> Shareholders are poorer, but the banks are safe.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Fall in the value of the assets", 0, 80, 5, fall, function (v) { fall = v; draw(); }, function (v) { return v + "%"; });
+    slider(body, "Share of the assets paid for with debt", 0, 90, 5, debt, function (v) { debt = v; draw(); }, function (v) { return v + "%"; });
+  };
+
+  /* kaya: emissions change = (1 + growth) × (1 + change in energy per unit of output) × (1 + change in CO2 per unit of energy) − 1 */
+  FIGS.kaya = function (node, cfg) {
+    var body = frame(node, cfg.title || "How an economy grows while its emissions fall", cfg.note);
+    var g = cfg.g != null ? cfg.g : 5, e = cfg.e != null ? cfg.e : -2, c = cfg.c != null ? cfg.c : -1;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var em = ((1 + g / 100) * (1 + e / 100) * (1 + c / 100) - 1) * 100;
+      node._state = { g: g, e: e, c: c, em: em };
+      big.innerHTML = "<span class='fx-big-num'>" + (em > 0 ? "+" : "") + fmt(em, 1) + "%</span><span class='fx-big-unit'> change in CO₂ emissions in a year</span>";
+      bars(bx, [{ label: "Pushes up: economic growth", v: g }, { label: "Pulls down: less energy per unit of output", v: -e }, { label: "Pulls down: less CO₂ per unit of energy", v: -c }, { label: "Net change in emissions (size)", v: Math.abs(em), me: true }], 10, function (v) { return fmt(v, 1) + " pts"; });
+      out.innerHTML = em < 0 ? "Emissions <strong>fall</strong>: the two pull-down forces beat growth." : "Emissions <strong>rise</strong>: growth beats the two pull-down forces.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Economic growth", 0, 8, 0.5, g, function (v) { g = v; draw(); }, function (v) { return fmt(v, 1) + "%"; });
+    slider(body, "Change in energy used per unit of output", -6, 2, 0.5, e, function (v) { e = v; draw(); }, function (v) { return fmt(v, 1) + "%"; });
+    slider(body, "Change in CO₂ per unit of energy (cleaner power, EVs)", -8, 2, 0.5, c, function (v) { c = v; draw(); }, function (v) { return fmt(v, 1) + "%"; });
+  };
+
+  /* fullreuse: cost per kg = (booster/flights + ship/flights + fuel and operations) / payload. Illustrative. */
+  FIGS.fullreuse = function (node, cfg) {
+    var body = frame(node, cfg.title || "What catching the upper stage does to cost", cfg.note);
+    var B = cfg.booster || 60, S = cfg.ship || 40, ops = cfg.ops || 10, pay = cfg.payload || 100, nb = cfg.nb || 10, ns = 1, catchShip = false;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var flightsS = catchShip ? ns : 1, b = B / nb, s = S / flightsS, cost = b + s + ops, kg = cost * 1e6 / (pay * 1000);
+      node._state = { nb: nb, ns: flightsS, caught: catchShip, cost: cost, perKg: kg };
+      big.innerHTML = "<span class='fx-big-num'>$" + fmt(kg) + "</span><span class='fx-big-unit'> per kg to orbit · $" + fmt(cost, 1) + "m a launch (model)</span>";
+      bars(bx, [{ label: "Booster, spread over its flights", v: b }, { label: "Upper stage, spread over its flights", v: s }, { label: "Fuel and operations", v: ops }, { label: "Total per launch", v: cost, me: true }], Math.max(110, cost), function (v) { return "$" + fmt(v, 1) + "m"; });
+      out.innerHTML = catchShip ? "The ship is caught and flown again, so its cost is shared across flights." : "The ship is thrown away, so every launch pays for a whole new one.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    toggles(body, ["Upper stage thrown away", "Upper stage caught and reflown"], function (i) { catchShip = i === 1; draw(); });
+    slider(body, "Flights per booster", 1, 20, 1, nb, function (v) { nb = v; draw(); });
+    slider(body, "Flights per upper stage (if caught)", 1, 20, 1, ns, function (v) { ns = v; draw(); });
+  };
+
+  /* closure: three telescopes. Measured phase on baseline ij = true phase + error_i − error_j.
+     Summed round the triangle, the errors cancel. With N stations, closure phases keep (N−2)/N of the phase information. */
+  FIGS.closure = function (node, cfg) {
+    var body = frame(node, cfg.title || "Why closure phases ignore bad clocks", cfg.note);
+    var t = cfg.truePhases || [40, -25, 10], err = [0, 0, 0], N = cfg.n || 3, names = ["A–B", "B–C", "C–A"];
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function wrapDeg(x) { x = ((x + 180) % 360 + 360) % 360 - 180; return x; }
+    function draw() {
+      var m = [wrapDeg(t[0] + err[0] - err[1]), wrapDeg(t[1] + err[1] - err[2]), wrapDeg(t[2] + err[2] - err[0])];
+      var closure = wrapDeg(m[0] + m[1] + m[2]), trueC = wrapDeg(t[0] + t[1] + t[2]);
+      var frac = (N - 2) / N;
+      node._state = { n: N, frac: frac, closure: closure };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(closure) + "°</span><span class='fx-big-unit'> closure phase · true value " + fmt(trueC) + "°</span>";
+      var rows = m.map(function (v, i) { return { label: "Measured phase " + names[i] + " (true " + t[i] + "°)", v: Math.abs(v) }; });
+      rows.push({ label: "Closure phase (sum of the three)", v: Math.abs(closure), me: true });
+      bars(bx, rows, 180, function (v) { return fmt(v) + "°"; });
+      out.innerHTML = "With <strong>" + N + " stations</strong> there are " + (N * (N - 1) / 2) + " baselines but only " + ((N - 1) * (N - 2) / 2) + " independent closure phases. They keep <strong>" + fmt(frac * 100) + "%</strong> of the phase information, and none of the station errors.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    ["A", "B", "C"].forEach(function (s, i) {
+      slider(body, "Clock error at telescope " + s, -90, 90, 5, 0, function (v) { err[i] = v; draw(); }, function (v) { return v + "°"; });
+    });
+    slider(body, "Telescopes in the array", 3, 12, 1, N, function (v) { N = v; draw(); });
+  };
+
+  /* eigen: the error threshold. A sequence of length L survives copying if L < ln(s) / μ,
+     where μ is the error rate per letter and s the copying advantage of the correct sequence. */
+  FIGS.eigen = function (node, cfg) {
+    var body = frame(node, cfg.title || "How long a molecule can copying keep?", cfg.note);
+    var mu = cfg.mu || 1, s = cfg.s || 10, refs = cfg.refs || [];
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var L = Math.log(s) / (mu / 100);
+      node._state = { mu: mu, s: s, L: L };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(L) + "</span><span class='fx-big-unit'> letters: the longest sequence this copier can keep</span>";
+      var rows = [{ label: "Longest sequence kept", v: L, me: true }];
+      refs.forEach(function (r) { rows.push({ label: r.label, v: r.v }); });
+      bars(bx, rows, Math.max(400, L), function (v) { return fmt(v); });
+      out.innerHTML = "At " + fmt(mu, 2) + "% errors a letter, about " + fmt(100 - 100 * Math.exp(-L * mu / 100), 0) + "% of copies of a sequence that long carry a mistake. Halve the error rate and the limit doubles; a tenfold bigger advantage adds far less.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Copying errors per letter", 0.1, 5, 0.05, mu, function (v) { mu = v; draw(); }, function (v) { return fmt(v, 2) + "%"; });
+    slider(body, "Advantage of the correct sequence (times)", 2, 100, 1, s, function (v) { s = v; draw(); }, function (v) { return v + "×"; });
+  };
+
   /* ---------- problems: one per figure ---------- */
   var solvedCount = 0, problemCount = 0, badge = null;
   function updateBadge() {
@@ -1331,7 +1460,13 @@
     fallNear: function (st, p) { return st && st.cancel === 0 && Math.abs(st.rate - p.rate) < 1e-9 && Math.abs(st.fall - p.fall) <= p.tol; },
     impliedOdds: function (st, p) { return st && st.deal === p.deal && Math.abs(st.gap) <= p.tol; },
     latencyUnder: function (st, p) { return st && !st.relay && st.proc === p.proc && st.total <= p.max + 1e-9 && st.stations <= p.maxStations; },
-    fitsDespite: function (st, p) { return st && st.trial === p.trial && st.share >= p.minShare && st.inside; }
+    fitsDespite: function (st, p) { return st && st.trial === p.trial && st.share >= p.minShare && st.inside; },
+    annualNear: function (st, p) { return st && Math.abs(st.ann - p.target) <= p.tol; },
+    lendersJust: function (st, p) { return st && st.fall === p.fall && st.lenders > 0 && st.credit <= p.max + 1e-9; },
+    emisBetween: function (st, p) { return st && st.g === p.g && st.e === p.e && st.em <= p.hi + 1e-9 && st.em >= p.lo - 1e-9; },
+    perKgBelow: function (st, p) { return st && st.perKg <= p.max + 1e-9; },
+    closureKeep: function (st, p) { return st && st.frac >= p.min - 1e-9 && (st.n - 3) / (st.n - 1) < p.min; },
+    eigenFit: function (st, p) { return st && st.s === p.s && st.L >= p.L && st.mu >= p.muLo - 1e-9; }
   };
   function problem(node, p) {
     problemCount++;
