@@ -1432,6 +1432,168 @@
     }
     badge.innerHTML = "<span>Problems solved</span><strong>" + solvedCount + " / " + problemCount + "</strong>";
   }
+
+  /* ---------- 22 Nov 2026 figures ---------- */
+
+  /* greenshoe: banks sell 15% more shares than the base deal (a short position).
+     Below the offer price they buy shares back in the market, which props up the price.
+     Above it they cover by exercising the greenshoe: buying extra shares from the company at the offer price.
+     Once the greenshoe is exercised, the short is closed and no stabilising buyer remains. */
+  FIGS.greenshoe = function (node, cfg) {
+    var body = frame(node, cfg.title || "Who props up a new share price?", cfg.note);
+    var offer = cfg.offer || 83, shoe = cfg.shoe || 147, base = cfg.base || 980, p = cfg.price || 97, exercised = false;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var support = (!exercised && p < offer) ? shoe : 0;
+      var extra = (exercised || p >= offer) ? shoe * offer / 1000 : 0;
+      var lossIfBuy = p > offer ? (p - offer) * shoe / 1000 : 0;
+      node._state = { price: p, exercised: exercised, support: support, extra: extra, lossIfBuy: lossIfBuy };
+      if (exercised) big.innerHTML = "<span class='fx-big-num'>No buyer</span><span class='fx-big-unit'> of last resort: the banks' short is closed</span>";
+      else if (support) big.innerHTML = "<span class='fx-big-num'>" + fmt(shoe) + "m shares</span><span class='fx-big-unit'> the banks buy back in the market, about $" + fmt(shoe * p / 1000, 1) + "bn of support</span>";
+      else big.innerHTML = "<span class='fx-big-num'>$" + fmt(lossIfBuy, 1) + "bn</span><span class='fx-big-unit'> the banks would lose by buying back at this price</span>";
+      bars(bx, [
+        { label: "Shares the banks stand ready to buy in the market", v: support },
+        { label: "Extra shares sold by the company (greenshoe)", v: (exercised || p >= offer) ? shoe : 0 },
+        { label: "Base deal, for scale", v: base, me: true }
+      ], base, function (v) { return fmt(v) + "m"; });
+      out.innerHTML = exercised ? "The banks covered their short at $" + offer + " by buying " + shoe + "m new shares from the company. It raised about $" + fmt(shoe * offer / 1000, 1) + "bn more, but nobody now has a reason to buy if the price slides."
+        : (p < offer ? "Below $" + offer + " the banks cover their short by buying in the market. Their buying holds the price up, and they profit $" + fmt((offer - p) * shoe / 1000, 1) + "bn."
+        : "Above $" + offer + " buying back would cost the banks more than they sold for, so they take the greenshoe instead and buy new shares from the company at $" + offer + ".");
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Share price after listing", 60, 120, 0.5, p, function (v) { p = v; draw(); }, function (v) { return "$" + fmt(v, 2); });
+    toggles(body, ["Banks still short (Thursday)", "Greenshoe exercised (Friday)"], function (i) { exercised = i === 1; draw(); });
+  };
+
+  /* badloans: capital after losses. L = NPL share × loss rate on bad loans (% of loans).
+     Capital ratio after = (capital − L) / (100 − L). Starting capital is illustrative. */
+  FIGS.badloans = function (node, cfg) {
+    var body = frame(node, cfg.title || "When do bad loans eat a bank's capital?", cfg.note);
+    var cap0 = cfg.capital || 10, npl = cfg.npl || 10, lgd = cfg.lgd || 30, min = cfg.min || 10, actual = cfg.actual;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var L = npl * lgd / 100, ratio = (cap0 - L) / (100 - L) * 100, need = Math.max(0, min * (100 - L) / 100 - (cap0 - L));
+      node._state = { npl: npl, lgd: lgd, loss: L, ratio: ratio, need: need };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(ratio, 1) + "%</span><span class='fx-big-unit'> capital left, as a share of loans (minimum " + min + "%)</span>";
+      bars(bx, [
+        { label: "Capital before losses", v: cap0 },
+        { label: "Losses: bad loans × share never repaid", v: L },
+        { label: "New capital needed to get back to the minimum", v: need, me: true }
+      ], Math.max(25, L, need), function (v) { return fmt(v, 1) + "% of loans"; });
+      out.innerHTML = ratio < 0 ? "Losses exceed the capital. On paper the banks owe depositors more than their good loans are worth." + (actual != null ? " The reported sector figure is " + actual + "%." : "")
+        : (ratio < min ? "Capital survives but sits below the minimum, so the banks must raise more or shrink their lending." : "Capital absorbs the losses and stays above the minimum.");
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Bad loans, share of all loans", 0, 50, 1, npl, function (v) { npl = v; draw(); }, function (v) { return v + "%"; });
+    slider(body, "Share of a bad loan never repaid", 0, 100, 1, lgd, function (v) { lgd = v; draw(); }, function (v) { return v + "%"; });
+  };
+
+  /* sarbw: SAR ground-range resolution = c / (2 · bandwidth · sin(incidence)).
+     Pixels per km² rise with the square of the resolution gain (azimuth matched to range).
+     Extra compression needed = pixel growth ÷ downlink growth, against a 16 cm, 700 Mbps baseline. Illustrative. */
+  FIGS.sarbw = function (node, cfg) {
+    var body = frame(node, cfg.title || "Sharper radar pictures, same-sized pipe", cfg.note);
+    var B = cfg.bw || 1200, ang = cfg.angle || 50, dl = cfg.dl || 700, dl0 = cfg.dl0 || 700, B0 = cfg.bw0 || 1200, a0 = cfg.angle0 || 50;
+    function res(b, a) { return 15 / ((b / 1000) * Math.sin(a * Math.PI / 180)); }
+    var r0 = res(B0, a0);
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var r = res(B, ang), pix = Math.pow(r0 / r, 2), pipe = dl / dl0, extra = pix / pipe;
+      node._state = { bw: B, angle: ang, dl: dl, res: r, pix: pix, extra: extra };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(r, 1) + " cm</span><span class='fx-big-unit'> ground resolution</span>";
+      bars(bx, [
+        { label: "Pixels per km², against the " + fmt(r0, 0) + " cm product", v: pix },
+        { label: "Downlink, against Gen4's " + dl0 + " Mbps", v: pipe },
+        { label: "Extra compression needed to send the same area", v: extra, me: true }
+      ], Math.max(3, pix), function (v) { return fmt(v, 2) + "×"; });
+      out.innerHTML = extra <= 1.0001 ? "The bigger pipe covers the extra pixels. No extra compression is needed."
+        : "The pixels grow faster than the pipe. To send the same area each pass, the data must shrink <strong>" + fmt(extra, 2) + "×</strong> more, or the satellite must choose what to send.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Radar bandwidth", 300, 1800, 100, B, function (v) { B = v; draw(); }, function (v) { return fmt(v) + " MHz"; });
+    slider(body, "Incidence angle (0° = straight down)", 20, 60, 5, ang, function (v) { ang = v; draw(); }, function (v) { return v + "°"; });
+    toggles(body, ["Downlink 700 Mbps (Gen4)", "Downlink 1 Gbps (Gen5)"], function (i) { dl = i ? 1000 : 700; draw(); }, dl === 1000 ? 1 : 0);
+  };
+
+  /* reroute: fast failover with local rules. At each router: if the link to D is up, take it;
+     otherwise try neighbours in a fixed cyclic order, starting after the one the packet came from,
+     skipping failed links. Click a link to fail it. Loop = the same (router, came-from) state twice. */
+  FIGS.reroute = function (node, cfg) {
+    var body = frame(node, cfg.title || "Can local rules always find a way round?", cfg.note);
+    var TOP = {
+      dense: { pos: { S: [50, 100], A: [165, 30], B: [165, 170], C: [255, 100], D: [355, 100] },
+        edges: ["S-A", "S-B", "S-C", "A-B", "A-C", "A-D", "B-C", "B-D", "C-D"],
+        order: { S: ["A", "B", "C"], A: ["S", "B", "C"], B: ["S", "C", "A"], C: ["S", "A", "B"] } },
+      ring: { pos: { S: [90, 100], A: [150, 35], B: [250, 35], C: [310, 100], D: [250, 165], E: [150, 165] },
+        edges: ["S-A", "A-B", "B-C", "C-D", "D-E", "E-S"],
+        order: { S: ["A", "E"], A: ["S", "B"], B: ["A", "C"], C: ["B", "D"], E: ["D", "S"] } }
+    };
+    var topo = cfg.start === "ring" ? "ring" : "dense", failed = {};
+    var big = el("div", { class: "fx-big" }, body);
+    var s = svg("svg", { viewBox: "0 0 400 200", class: "fx-svg", role: "img", "aria-label": "A small network; click a link to make it fail" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function key(a, b) { return a < b ? a + "-" + b : b + "-" + a; }
+    function has(t, a, b) { return t.edges.indexOf(key(a, b)) >= 0 || t.edges.indexOf(a + "-" + b) >= 0 || t.edges.indexOf(b + "-" + a) >= 0; }
+    function up(t, a, b) { return has(t, a, b) && !failed[key(a, b)]; }
+    function simulate(t) {
+      var names = Object.keys(t.pos), seen = { S: true }, st = ["S"];
+      while (st.length) { var v = st.pop(); names.forEach(function (w) { if (!seen[w] && up(t, v, w)) { seen[w] = true; st.push(w); } }); }
+      var conn = !!seen.D, cur = "S", from = null, path = ["S"], states = {};
+      for (var i = 0; i < 60; i++) {
+        if (cur === "D") return { conn: conn, ok: true, path: path };
+        var k = cur + "<" + from; if (states[k]) return { conn: conn, ok: false, loop: true, path: path };
+        states[k] = true;
+        var nxt = null;
+        if (up(t, cur, "D")) nxt = "D"; else {
+          var o = t.order[cur], j0 = from == null ? -1 : o.indexOf(from);
+          for (var j = 1; j <= o.length; j++) { var c = o[(j0 + j + o.length) % o.length]; if (up(t, cur, c)) { nxt = c; break; } }
+        }
+        if (!nxt) return { conn: conn, ok: false, stuck: true, path: path };
+        from = cur; cur = nxt; path.push(cur);
+      }
+      return { conn: conn, ok: false, loop: true, path: path };
+    }
+    function draw() {
+      var t = TOP[topo], r = simulate(t);
+      while (s.firstChild) s.removeChild(s.firstChild);
+      var used = {};
+      for (var i = 1; i < r.path.length; i++) used[key(r.path[i - 1], r.path[i])] = true;
+      t.edges.forEach(function (e) {
+        var ab = e.split("-"), p = t.pos[ab[0]], q = t.pos[ab[1]], k = key(ab[0], ab[1]);
+        var cls = "vz-edge" + (failed[k] ? " dashed bad" : "");
+        svg("line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: cls }, s);
+        if (used[k] && !failed[k]) svg("line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: r.ok ? "vz-p-line-strong" : "vz-p-bad" }, s);
+        if (failed[k]) svgText(s, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2 + 4, ["✕"], "vz-node-text bad", "middle");
+        var hit = svg("line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: "transparent", "stroke-width": 16, tabindex: "0", role: "button", "aria-label": "Link " + e + (failed[k] ? ", failed" : ", working") }, s);
+        hit.style.cursor = "pointer";
+        function flip() { if (failed[k]) delete failed[k]; else failed[k] = true; draw(); }
+        hit.addEventListener("click", flip);
+        hit.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); flip(); } });
+      });
+      Object.keys(t.pos).forEach(function (n) {
+        var p = t.pos[n];
+        svg("circle", { cx: p[0], cy: p[1], r: 15, class: "vz-node " + (n === "D" ? "good" : n === "S" ? "accent" : "plain") }, s);
+        svgText(s, p[0], p[1] + 4, [n], "vz-node-text", "middle");
+      });
+      var nf = Object.keys(failed).length;
+      node._state = { topo: topo, failed: nf, conn: r.conn, ok: r.ok, loop: !!r.loop };
+      if (r.ok) big.innerHTML = "<span class='fx-big-num'>Delivered</span><span class='fx-big-unit'> in " + (r.path.length - 1) + " hops, " + nf + " link" + (nf === 1 ? "" : "s") + " down</span>";
+      else if (!r.conn) big.innerHTML = "<span class='fx-big-num'>Cut off</span><span class='fx-big-unit'> no path to D exists, so no rule could help</span>";
+      else big.innerHTML = "<span class='fx-big-num'>Trapped</span><span class='fx-big-unit'> a path exists, but the packet circles forever</span>";
+      out.innerHTML = "Route: <strong>" + r.path.join(" → ") + (r.loop ? " → and round again" : "") + "</strong>. Click a link to cut it or mend it. Each router knows only its own links and where the packet came from.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    toggles(body, ["Dense network", "Ring network"], function (i) { topo = i ? "ring" : "dense"; failed = {}; draw(); }, topo === "ring" ? 1 : 0);
+    var rs = el("button", { type: "button", class: "fx-btn ghost" }, body, "Mend all links");
+    rs.addEventListener("click", function () { failed = {}; draw(); });
+  };
+
   var CHECKS = {
     // Each returns true when the figure's state answers its problem.
     priceBetween: function (st, p) { return st && st.price >= p.lo && st.price <= p.hi; },
@@ -1466,7 +1628,10 @@
     emisBetween: function (st, p) { return st && st.g === p.g && st.e === p.e && st.em <= p.hi + 1e-9 && st.em >= p.lo - 1e-9; },
     perKgBelow: function (st, p) { return st && st.perKg <= p.max + 1e-9; },
     closureKeep: function (st, p) { return st && st.frac >= p.min - 1e-9 && (st.n - 3) / (st.n - 1) < p.min; },
-    eigenFit: function (st, p) { return st && st.s === p.s && st.L >= p.L && st.mu >= p.muLo - 1e-9; }
+    eigenFit: function (st, p) { return st && st.s === p.s && st.L >= p.L && st.mu >= p.muLo - 1e-9; },
+    badCap: function (st, p) { return st && st.npl === p.npl && st.ratio >= p.lo - 1e-9 && st.ratio <= p.hi + 1e-9; },
+    sarFit: function (st, p) { return st && st.dl === p.dl && st.extra <= 1.0001 && st.res <= p.maxRes + 1e-9; },
+    loopFound: function (st, p) { return st && st.topo === 'dense' && st.loop && st.conn && st.failed <= p.maxFailed; }
   };
   function problem(node, p) {
     problemCount++;
