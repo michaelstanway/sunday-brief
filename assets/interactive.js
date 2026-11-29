@@ -1594,6 +1594,142 @@
     rs.addEventListener("click", function () { failed = {}; draw(); });
   };
 
+  /* reliability: a demo is one success; a job is many in a row.
+     Chance of a mistake-free day = p^n; expected mistakes per day = n·(1−p). Illustrative. */
+  FIGS.reliability = function (node, cfg) {
+    var body = frame(node, cfg.title || "Why doing it once is easy and doing it all day is hard", cfg.note);
+    var p = cfg.p || 99, n = cfg.n || 50;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var q = p / 100, pday = Math.pow(q, n), errs = n * (1 - q), wk = Math.pow(q, n * 7);
+      node._state = { p: p, n: n, pday: pday, errs: errs };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(pday * 100, 1) + "%</span><span class='fx-big-unit'> chance of a whole day with no mistakes</span>";
+      bars(bx, [
+        { label: "Success on any one try", v: q * 100 },
+        { label: "A day of " + n + " tasks with no mistakes", v: pday * 100, me: true },
+        { label: "A week with no mistakes", v: wk * 100 }
+      ], 100, function (v) { return fmt(v, 1) + "%"; });
+      out.innerHTML = "Expected mistakes: <strong>" + fmt(errs, errs < 10 ? 2 : 0) + " a day</strong>, or about " + fmt(errs * 365, 0) + " a year. " +
+        (pday < 0.5 ? "On most days something goes wrong, so a person has to stay nearby." : "Most days pass cleanly, but mistakes still pile up over a year.");
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Success rate on one task", 90, 99.99, 0.01, p, function (v) { p = v; draw(); }, function (v) { return fmt(v, 2) + "%"; });
+    slider(body, "Tasks a day", 1, 500, 1, n, function (v) { n = v; draw(); }, function (v) { return fmt(v); });
+  };
+
+  /* roundtrip: percentage falls and rises are not symmetric. Net = (1 − fall)(1 + rise) − 1.
+     Rise needed to undo a fall f = f / (1 − f). */
+  FIGS.roundtrip = function (node, cfg) {
+    var body = frame(node, cfg.title || "Why a big rise can still leave you behind", cfg.note);
+    var f = cfg.fall || 23, r = cfg.rise || 31;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var after = 100 * (1 - f / 100), end = after * (1 + r / 100), need = 100 * f / (100 - f);
+      node._state = { fall: f, rise: r, end: end, need: need };
+      big.innerHTML = "<span class='fx-big-num'>" + (end >= 100 ? "+" : "") + fmt(end - 100, 1) + "%</span><span class='fx-big-unit'> net change after the fall and the rise</span>";
+      bars(bx, [
+        { label: "Start", v: 100 },
+        { label: "After a fall of " + f + "%", v: after },
+        { label: "After a rise of " + r + "%", v: end, me: true }
+      ], 160, function (v) { return fmt(v, 1); });
+      out.innerHTML = "To undo a fall of " + f + "% takes a rise of <strong>" + fmt(need, 1) + "%</strong>. The rise works on a smaller base than the fall did.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Fall", 0, 60, 1, f, function (v) { f = v; draw(); }, function (v) { return v + "%"; });
+    slider(body, "Then a rise", 0, 80, 1, r, function (v) { r = v; draw(); }, function (v) { return v + "%"; });
+  };
+
+  /* kingmaker: click parties to build a majority in a council. */
+  FIGS.kingmaker = function (node, cfg) {
+    var body = frame(node, cfg.title || "Who can build a majority?", cfg.note);
+    var total = cfg.total, need = cfg.need, picked = {};
+    var big = el("div", { class: "fx-big" }, body);
+    var track = el("div", { class: "fx-bars" }, body);
+    var chips = el("div", { class: "fx-toggles" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    cfg.parties.forEach(function (p) {
+      var b = el("button", { type: "button", class: "fx-party", "aria-pressed": "false" }, chips, p.name + " " + p.seats);
+      b.addEventListener("click", function () { picked[p.name] = !picked[p.name]; b.setAttribute("aria-pressed", String(!!picked[p.name])); draw(); });
+    });
+    function draw() {
+      var n = 0, names = [];
+      cfg.parties.forEach(function (p) { if (picked[p.name]) { n += p.seats; names.push(p.name); } });
+      node._state = { seats: n, picked: names };
+      big.innerHTML = "<span class='fx-big-num'>" + n + "</span><span class='fx-big-unit'> of " + total + " seats · " + (n >= need ? "a majority" : (need - n) + " short of " + need) + "</span>";
+      bars(track, [{ label: "Your coalition", v: n, me: true }, { label: "Majority line", v: need }], total, function (v) { return fmt(v); });
+      out.innerHTML = names.length ? "Picked: " + names.join(" + ") + "." : "Click parties to add them.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    draw();
+  };
+
+  /* radiator: in vacuum, heat leaves only as radiation. Area = P / (2 · ε · σ · T⁴), two-sided panel,
+     emissivity 0.9, ignoring sunlight and Earth-shine falling on the panel. Illustrative. */
+  FIGS.radiator = function (node, cfg) {
+    var body = frame(node, cfg.title || "In orbit, power is easy and heat is hard", cfg.note);
+    var mw = cfg.mw || 1, T = cfg.T || 300, eps = cfg.eps || 0.9, SIG = 5.670e-8;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var a = mw * 1e6 / (2 * eps * SIG * Math.pow(T, 4)), pitch = a / 7140;
+      node._state = { mw: mw, T: T, area: a };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(a, 0) + " m²</span><span class='fx-big-unit'> of radiator to shed " + fmt(mw, 1) + " MW at " + T + " K (" + fmt(T - 273, 0) + "°C)</span>";
+      bars(bx, [
+        { label: "Radiator area, in football pitches", v: pitch, me: true },
+        { label: "One football pitch", v: 1 }
+      ], Math.max(2, pitch * 1.1), function (v) { return fmt(v, 2); });
+      out.innerHTML = "Each m² of panel sheds about <strong>" + fmt(2 * eps * SIG * Math.pow(T, 4) / 1000, 2) + " kW</strong> at this temperature. Every watt the chips use comes out as heat. With no air to carry it away, the panel must glow it into space, and the heat it sheds rises with the <strong>fourth power</strong> of its temperature.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Computing power", 0.1, 10, 0.1, mw, function (v) { mw = v; draw(); }, function (v) { return fmt(v, 1) + " MW"; });
+    slider(body, "Radiator temperature", 250, 450, 5, T, function (v) { T = v; draw(); }, function (v) { return v + " K"; });
+  };
+
+  /* darkwave: ultralight dark matter behaves as a wave. Frequency f = mc²/h; de Broglie wavelength
+     λ = h/(m·v) with v ≈ 220 km/s (the Sun's speed round the galaxy); coherence ≈ 10⁶ oscillations. */
+  FIGS.darkwave = function (node, cfg) {
+    var body = frame(node, cfg.title || "How light must dark matter be to act like a wave?", cfg.note);
+    var lg = cfg.log != null ? cfg.log : -10;
+    var big = el("div", { class: "fx-big" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function len(m) {
+      var kpc = 3.086e19;
+      if (m >= kpc * 0.1) return fmt(m / kpc, m / kpc < 10 ? 2 : 0) + " kiloparsecs";
+      if (m >= 1.496e11 * 0.5) return fmt(m / 1.496e11, 1) + " times the Earth–Sun distance";
+      if (m >= 1000) return fmt(m / 1000, 0) + " km";
+      if (m >= 1) return fmt(m, 1) + " m";
+      if (m >= 1e-3) return fmt(m * 1000, 1) + " mm";
+      return fmt(m * 1e6, 2) + " µm";
+    }
+    function period(s) {
+      if (s >= 3.156e13) return fmt(s / 3.156e13, 1) + " million years";
+      if (s >= 3.156e9) return fmt(s / 3.156e7, 0) + " years";
+      if (s >= 3.156e7) return fmt(s / 3.156e7, 1) + " years";
+      if (s >= 86400) return fmt(s / 86400, 1) + " days";
+      if (s >= 3600) return fmt(s / 3600, 1) + " hours";
+      if (s >= 1) return fmt(s, 1) + " s";
+      if (s >= 1e-3) return fmt(s * 1e3, 2) + " ms";
+      if (s >= 1e-6) return fmt(s * 1e6, 2) + " µs";
+      return fmt(s * 1e9, 2) + " ns";
+    }
+    function draw() {
+      var m = Math.pow(10, lg), f = m * 2.418e14, lam = 1.24e-6 / (m * 7.3e-4), T = 1 / f, coh = 1e6 * T;
+      node._state = { log: lg, lamKpc: lam / 3.086e19, f: f };
+      big.innerHTML = "<span class='fx-big-num'>" + len(lam) + "</span><span class='fx-big-unit'> wavelength for a particle of 10<sup>" + fmt(lg, 1) + "</sup> eV</span>";
+      out.innerHTML = "The field rises and falls once every <strong>" + period(T) + "</strong>, and keeps its rhythm for about <strong>" + period(coh) + "</strong>. " +
+        "For scale, an electron is about 5 × 10<sup>5</sup> eV. " +
+        (lam > 3.086e18 ? "At this mass the wave is as big as a galaxy's core, so it would smooth out the smallest clumps of dark matter." :
+          (lam > 1 ? "The wave is far bigger than any lab, so a detector sits inside one crest and feels the whole field swing together." : "The wave is small, so the particle starts to act like a lump rather than a wave."));
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Particle mass (power of ten, in eV)", -24, 0, 0.5, lg, function (v) { lg = v; draw(); }, function (v) { return "10^" + fmt(v, 1) + " eV"; });
+  };
+
   var CHECKS = {
     // Each returns true when the figure's state answers its problem.
     priceBetween: function (st, p) { return st && st.price >= p.lo && st.price <= p.hi; },
@@ -1631,7 +1767,9 @@
     eigenFit: function (st, p) { return st && st.s === p.s && st.L >= p.L && st.mu >= p.muLo - 1e-9; },
     badCap: function (st, p) { return st && st.npl === p.npl && st.ratio >= p.lo - 1e-9 && st.ratio <= p.hi + 1e-9; },
     sarFit: function (st, p) { return st && st.dl === p.dl && st.extra <= 1.0001 && st.res <= p.maxRes + 1e-9; },
-    loopFound: function (st, p) { return st && st.topo === 'dense' && st.loop && st.conn && st.failed <= p.maxFailed; }
+    loopFound: function (st, p) { return st && st.topo === 'dense' && st.loop && st.conn && st.failed <= p.maxFailed; },
+    perfectDay: function (st, p) { return st && st.n === p.n && st.pday >= p.min - 1e-9 && st.p <= p.maxP + 1e-9; },
+    waveSize: function (st, p) { return st && st.lamKpc >= p.lo && st.lamKpc <= p.hi; }
   };
   function problem(node, p) {
     problemCount++;
