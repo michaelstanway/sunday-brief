@@ -1730,6 +1730,111 @@
     slider(body, "Particle mass (power of ten, in eV)", -24, 0, 0.5, lg, function (v) { lg = v; draw(); }, function (v) { return "10^" + fmt(v, 1) + " eV"; });
   };
 
+  /* secondround: an energy shock lifts inflation for one year, then drops out of the yearly rate.
+     What stays is the part that feeds into wages and other prices (pass-through p). A rate rise is
+     modelled as cutting pass-through by 40%. Illustrative toy model, not a forecast. */
+  FIGS.secondround = function (node, cfg) {
+    var body = frame(node, cfg.title || "When should a central bank fight an energy shock?", cfg.note);
+    var E = cfg.shock != null ? cfg.shock : 1.6, p = cfg.p != null ? cfg.p : 0.4, hike = 0, tgt = cfg.target || 2, cut = cfg.cut || 0.4;
+    var big = el("div", { class: "fx-big" }, body);
+    var chart = lineChart(body, { x0: 0, x1: 3.3, y0: 1, y1: 7, yticks: [2, 4, 6], xticks: [0, 1, 2, 3], xfmt: function (t) { return t ? "year " + t : "now"; }, yfmt: function (t) { return t + "%"; }, label: "Inflation path after an energy shock" });
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var q = p * (hike ? 1 - cut : 1);
+      var y1 = tgt + E, y2 = tgt + E * q, y3 = tgt + E * q * q;
+      node._state = { shock: E, p: p, hike: !!hike, y2: y2, y3: y3 };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(y2, 1) + "%</span><span class='fx-big-unit'> inflation in year 2, after the energy jump has dropped out</span>";
+      chart.draw([
+        { pts: [[0, tgt], [1, y1], [2, y2], [3, y3]], cls: "fx-line-vol" }
+      ], [{ y: tgt + 0.5, label: "2.5%: target + half a point" }]);
+      out.innerHTML = "Year 1 is the shock itself: <strong>" + fmt(y1, 1) + "%</strong>. A rate rise cannot make oil cheaper. " +
+        "What it can do is stop the shock spreading into wages and other prices, the <strong>second round</strong>. " +
+        (hike ? "With a rise, " + fmt(100 * q, 0) + "% of the shock carries into year 2, at the cost of slower growth." : "Holding, " + fmt(100 * p, 0) + "% of the shock carries into year 2.");
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Energy shock to inflation", 0, 4, 0.1, E, function (v) { E = v; draw(); }, function (v) { return "+" + fmt(v, 1) + " pts"; });
+    slider(body, "Pass-through into wages and prices", 0, 0.8, 0.02, p, function (v) { p = v; draw(); }, function (v) { return fmt(100 * v, 0) + "%"; });
+    toggles(body, ["Bank holds", "Bank raises rates"], function (i) { hike = i; draw(); });
+  };
+
+  /* backlog: a multi-year contract adds its value spread over its life, not all at once. */
+  FIGS.backlog = function (node, cfg) {
+    var body = frame(node, cfg.title || "How big is a record contract, really?", cfg.note);
+    var V = cfg.value || 487, R = cfg.revenue || 432.5, yrs = cfg.years || 3;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var a = V / yrs, share = a / R;
+      node._state = { years: yrs, perYear: a, share: share };
+      big.innerHTML = "<span class='fx-big-num'>+" + fmt(100 * share, 1) + "%</span><span class='fx-big-unit'> a year on top of this year's revenue guidance</span>";
+      bars(bx, [
+        { label: "Headline contract value", v: V },
+        { label: "Revenue guidance, this year", v: R },
+        { label: "Contract revenue per year", v: a, me: true }
+      ], Math.max(V, R) * 1.05, function (v) { return "$" + fmt(v, 0) + "m"; });
+      out.innerHTML = "Spread evenly over <strong>" + fmt(yrs, 1) + " years</strong>, the deal brings in about <strong>$" + fmt(a, 0) + "m a year</strong>. Backlog counts the whole value at signing; revenue arrives only as the service is delivered.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Contract length", 1, 10, 0.5, yrs, function (v) { yrs = v; draw(); }, function (v) { return fmt(v, 1) + " years"; });
+  };
+
+  /* adherence: the average result across everyone who starts a drug mixes those who stay on it and those who stop. */
+  FIGS.adherence = function (node, cfg) {
+    var body = frame(node, cfg.title || "Why real-world results fall short of trials", cfg.note);
+    var s = cfg.stay != null ? cfg.stay : 31, a = cfg.persist != null ? cfg.persist : 8, q = cfg.quit != null ? cfg.quit : 2, trial = cfg.trial || 15;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var avg = s / 100 * a + (1 - s / 100) * q;
+      node._state = { stay: s, persist: a, quit: q, avg: avg };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(avg, 1) + "%</span><span class='fx-big-unit'> average weight lost by everyone who started</span>";
+      bars(bx, [
+        { label: "Trial result", v: trial },
+        { label: "Those who stayed on", v: a },
+        { label: "Those who stopped", v: q },
+        { label: "Everyone who started", v: avg, me: true }
+      ], 25, function (v) { return fmt(v, 1) + "%"; });
+      out.innerHTML = "<strong>" + s + "%</strong> stay on the drug. Two things pull the real-world number down: fewer people stay on, and those who stay on lose less than trial patients did.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Share still on the drug at one year", 0, 100, 1, s, function (v) { s = v; draw(); }, function (v) { return v + "%"; });
+    slider(body, "Weight lost by those who stay on", 0, 25, 0.5, a, function (v) { a = v; draw(); }, function (v) { return fmt(v, 1) + "%"; });
+    slider(body, "Weight lost by those who stop (illustrative)", 0, 10, 0.5, q, function (v) { q = v; draw(); }, function (v) { return fmt(v, 1) + "%"; });
+  };
+
+  /* spinbarrier: a rubble pile held only by gravity flies apart faster than P = sqrt(3π/Gρ).
+     Spinning faster needs internal strength, roughly σ ≈ ρR²(ω²/2 − 2πGρ/3) at the centre of a sphere.
+     Order-of-magnitude only. */
+  FIGS.spinbarrier = function (node, cfg) {
+    var body = frame(node, cfg.title || "How fast can a pile of rubble spin?", cfg.note);
+    var rho = cfg.rho || 2, D = cfg.D || 2.5, P = cfg.P || 60, G = 6.674e-11;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function pa(x) { return x >= 1e6 ? fmt(x / 1e6, 1) + " MPa" : x >= 1e3 ? fmt(x / 1e3, 0) + " kPa" : fmt(x, 0) + " Pa"; }
+    function draw() {
+      var r = rho * 1000, R = D * 500, w = 2 * Math.PI / (P * 60);
+      var crit = Math.sqrt(3 * Math.PI / (G * r)) / 3600;
+      var need = Math.max(0, r * R * R * (w * w / 2 - 2 * Math.PI * G * r / 3));
+      node._state = { rho: rho, D: D, P: P, crit: crit, need: need };
+      big.innerHTML = "<span class='fx-big-num'>" + (need > 0 ? pa(need) : "none") + "</span><span class='fx-big-unit'> of internal strength needed to hold together</span>";
+      var lg = function (x) { return x > 1 ? Math.log10(x) : 0; };
+      bars(bx, [
+        { label: "Needed by this asteroid", v: lg(need), me: true },
+        { label: "Damp sand (about 1 kPa)", v: 3 },
+        { label: "Weak rock (about 1 MPa)", v: 6 }
+      ], 8, function (v) { return v ? "10^" + fmt(v, 1) + " Pa" : "0"; });
+      out.innerHTML = "A pile of rubble this dense flies apart if it turns faster than once every <strong>" + fmt(crit, 2) + " hours</strong>. This one turns every <strong>" + fmt(P, 1) + " minutes</strong>. " +
+        (need > 0 ? "Its spin flings its middle apart harder than gravity holds it, so something must glue it together." : "Gravity alone can hold it together.");
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Bulk density", 1, 3.5, 0.1, rho, function (v) { rho = v; draw(); }, function (v) { return fmt(v, 1) + " g/cm³"; });
+    slider(body, "Diameter", 0.1, 3, 0.05, D, function (v) { D = v; draw(); }, function (v) { return fmt(v, 2) + " km"; });
+    slider(body, "Spin period", 1, 300, 0.5, P, function (v) { P = v; draw(); }, function (v) { return fmt(v, 1) + " min"; });
+  };
+
   var CHECKS = {
     // Each returns true when the figure's state answers its problem.
     priceBetween: function (st, p) { return st && st.price >= p.lo && st.price <= p.hi; },
@@ -1769,7 +1874,10 @@
     sarFit: function (st, p) { return st && st.dl === p.dl && st.extra <= 1.0001 && st.res <= p.maxRes + 1e-9; },
     loopFound: function (st, p) { return st && st.topo === 'dense' && st.loop && st.conn && st.failed <= p.maxFailed; },
     perfectDay: function (st, p) { return st && st.n === p.n && st.pday >= p.min - 1e-9 && st.p <= p.maxP + 1e-9; },
-    waveSize: function (st, p) { return st && st.lamKpc >= p.lo && st.lamKpc <= p.hi; }
+    waveSize: function (st, p) { return st && st.lamKpc >= p.lo && st.lamKpc <= p.hi; },
+    holdLine: function (st, p) { return st && !st.hike && Math.abs(st.shock - p.shock) < 1e-6 && st.y2 <= p.max + 1e-9 && st.p >= p.minP - 1e-9; },
+    shareNear: function (st, p) { return st && st.share >= p.lo - 1e-9 && st.share <= p.hi + 1e-9; },
+    avgNear: function (st, p) { return st && st.persist === p.persist && st.quit === p.quit && Math.abs(st.avg - p.avg) <= p.tol + 1e-9; }
   };
   function problem(node, p) {
     problemCount++;
