@@ -1835,6 +1835,115 @@
     slider(body, "Spin period", 1, 300, 0.5, P, function (v) { P = v; draw(); }, function (v) { return fmt(v, 1) + " min"; });
   };
 
+  /* truce: a side strikes during a truce if the gain beats the expected cost, p(blamed) × cost if blamed. Illustrative. */
+  FIGS.truce = function (node, cfg) {
+    var body = frame(node, cfg.title || "Why a truce needs someone to keep score", cfg.note);
+    var g = cfg.g != null ? cfg.g : 6, p = cfg.p != null ? cfg.p : 20, c = cfg.c != null ? cfg.c : 10;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var cost = p / 100 * c, holds = cost >= g;
+      node._state = { g: g, p: p, c: c, cost: cost, holds: holds };
+      big.innerHTML = "<span class='fx-big-num'>" + (holds ? "Holds" : "Breaks") + "</span><span class='fx-big-unit'> · a side " + (holds ? "does better keeping the truce" : "does better striking") + "</span>";
+      bars(bx, [
+        { label: "Gain from a strike", v: g },
+        { label: "Expected cost: chance of blame × cost if blamed", v: cost, me: true }
+      ], 20, function (v) { return fmt(v, 1) + " pts"; });
+      out.innerHTML = "A strike costs a side only if it is pinned on that side. At a <strong>" + p + "%</strong> chance of blame, a penalty of " + fmt(c) + " points is worth just <strong>" + fmt(cost, 1) + "</strong> points in advance." +
+        (holds ? " That outweighs the gain, so both sides are better off keeping the truce." : " The gain is bigger, so striking pays.");
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Gain from a strike (points)", 0, 20, 1, g, function (v) { g = v; draw(); });
+    slider(body, "Chance a strike is pinned on the side that made it", 0, 100, 5, p, function (v) { p = v; draw(); }, function (v) { return v + "%"; });
+    slider(body, "Cost if blamed (points)", 0, 20, 1, c, function (v) { c = v; draw(); });
+  };
+
+  /* bondyear: one year's return on a bond ≈ income (starting yield) − duration × change in yield. Illustrative, ignores convexity. */
+  FIGS.bondyear = function (node, cfg) {
+    var body = frame(node, cfg.title || "How a bond loses money in a year", cfg.note);
+    var y0 = cfg.y0 != null ? cfg.y0 : 4.5, dy = cfg.dy != null ? cfg.dy : 0, d = cfg.d || 8;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var price = -d * dy, total = y0 + price;
+      node._state = { y0: y0, dy: dy, d: d, price: price, total: total };
+      big.innerHTML = "<span class='fx-big-num'>" + (total >= 0 ? "+" : "−") + fmt(Math.abs(total), 1) + "%</span><span class='fx-big-unit'> return over the year</span>";
+      bars(bx, [
+        { label: "Interest earned", v: y0 },
+        { label: price >= 0 ? "Price gain" : "Price loss", v: Math.abs(price) },
+        { label: total >= 0 ? "Total gain" : "Total loss", v: Math.abs(total), me: true }
+      ], 16, function (v) { return fmt(v, 1) + "%"; });
+      out.innerHTML = "Yields move <strong>" + (dy >= 0 ? "up " : "down ") + fmt(Math.abs(dy), 2) + " points</strong>. With a duration of " + d + " years, the price moves about " + d + " times that, the other way. Gold pays no interest at all, so the same rise in yields makes holding it dearer.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Yield at the start of the year", 0, 8, 0.25, y0, function (v) { y0 = v; draw(); }, function (v) { return fmt(v, 2) + "%"; });
+    slider(body, "Change in yield over the year", -2, 2, 0.05, dy, function (v) { dy = v; draw(); }, function (v) { return (v > 0 ? "+" : "") + fmt(v, 2) + " pts"; });
+    slider(body, "Duration (how sensitive the price is)", 1, 20, 1, d, function (v) { d = v; draw(); }, function (v) { return v + " years"; });
+  };
+
+  /* santa: true behaviour B ~ N(0,1); each year's logbook score S = B + σ·noise. The lowest share q are labelled naughty.
+     Precision: share of the labelled who are truly in the bottom fifth. Flip: share of last year's naughty labelled nice next year, behaviour unchanged. */
+  FIGS.santa = function (node, cfg) {
+    var body = frame(node, cfg.title || "Why so many naughty children are nice next year", cfg.note);
+    var sig = cfg.sigma != null ? cfg.sigma : 0.5, q = cfg.cut || 20, N = 4000;
+    var seed = 20261227;
+    function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+    function gauss() { var u = 1 - rnd(), v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+    var B = [], E1 = [], E2 = [];
+    for (var i = 0; i < N; i++) { B.push(gauss()); E1.push(gauss()); E2.push(gauss()); }
+    var bSorted = B.slice().sort(function (a, b) { return a - b; }), bCut = bSorted[Math.floor(N * 0.2)];
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var s1 = [], s2 = [], k;
+      for (k = 0; k < N; k++) { s1.push(B[k] + sig * E1[k]); s2.push(B[k] + sig * E2[k]); }
+      var c1 = s1.slice().sort(function (a, b) { return a - b; })[Math.floor(N * q / 100)];
+      var c2 = s2.slice().sort(function (a, b) { return a - b; })[Math.floor(N * q / 100)];
+      var lab = 0, truly = 0, flip = 0;
+      for (k = 0; k < N; k++) if (s1[k] < c1) { lab++; if (B[k] < bCut) truly++; if (s2[k] >= c2) flip++; }
+      var prec = lab ? truly / lab : 0, fl = lab ? flip / lab : 0;
+      node._state = { sigma: sig, cut: q, precision: prec, flip: fl };
+      big.innerHTML = "<span class='fx-big-num'>" + fmt(fl * 100) + "%</span><span class='fx-big-unit'> of this year's naughty list is nice next year, with no change in behaviour</span>";
+      bars(bx, [
+        { label: "Of the naughty list, truly in the bottom fifth", v: prec * 100 },
+        { label: "Of the naughty list, moved to nice next year", v: fl * 100, me: true }
+      ], 100, function (v) { return fmt(v) + "%"; });
+      out.innerHTML = "Each child's logbook score is real behaviour plus noise. A child who lands on the list is often one who had a bad-luck year in the logbook. Next year the luck is fresh, so the score drifts back toward the child's true level: <strong>regression to the mean</strong>.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Noise in the logbook (relative to real differences)", 0, 2, 0.05, sig, function (v) { sig = v; draw(); }, function (v) { return fmt(v, 2); });
+    slider(body, "Share of children put on the naughty list", 5, 50, 5, q, function (v) { q = v; draw(); }, function (v) { return v + "%"; });
+  };
+
+  /* alphabeta: energy bookkeeping for decay routes. α alone needs Qα > 0; β alone needs Qβ > 0;
+     simultaneous αβ needs Qβ(parent) + Qα(β-daughter) > 0. Toy numbers in MeV. */
+  FIGS.alphabeta = function (node, cfg) {
+    var body = frame(node, cfg.title || "When two forbidden steps make one allowed jump", cfg.note);
+    var qa = cfg.qa != null ? cfg.qa : 1, qb = cfg.qb != null ? cfg.qb : 0.5, qd = cfg.qd != null ? cfg.qd : 2;
+    var big = el("div", { class: "fx-big" }, body);
+    var bx = el("div", { class: "fx-bars" }, body);
+    var out = el("p", { class: "fx-readout" }, body);
+    function draw() {
+      var qab = qb + qd, aOpen = qa > 0, bOpen = qb > 0, abOpen = qab > 0;
+      node._state = { qa: qa, qb: qb, qd: qd, qab: qab, aOpen: aOpen, bOpen: bOpen, abOpen: abOpen };
+      var open = [];
+      if (aOpen) open.push("alpha decay");
+      if (bOpen) open.push("beta decay" + (qd > 0 ? ", then alpha" : ""));
+      if (abOpen) open.push("simultaneous αβ");
+      big.innerHTML = "<span class='fx-big-num'>" + (open.length ? open.length : "0") + "</span><span class='fx-big-unit'> route" + (open.length === 1 ? "" : "s") + " open" + (open.length ? ": " + open.join(" · ") : ": the nucleus is stable") + "</span>";
+      function row(label, v) { return { label: label + (v > 0 ? " · open" : " · closed"), v: Math.max(0, v + 3) }; }
+      bars(bx, [row("Alpha alone", qa), row("Beta alone", qb), row("Alpha and beta at once", qab)].map(function (r, i) { if (i === 2) r.me = true; return r; }), 14, function (v) { return (v - 3 >= 0 ? "+" : "−") + fmt(Math.abs(v - 3), 1) + " MeV"; });
+      out.innerHTML = "A route is open only if it releases energy. The combined jump releases the beta step's energy plus the alpha step's, so a big alpha release can pay for a beta step that is <strong>forbidden on its own</strong>. Because it needs the strong and weak forces in one transition, it is very slow.";
+      if (node._autoCheck) node._autoCheck();
+    }
+    slider(body, "Energy released by alpha decay alone", -3, 6, 0.1, qa, function (v) { qa = v; draw(); }, function (v) { return fmt(v, 1) + " MeV"; });
+    slider(body, "Energy released by beta decay alone", -3, 3, 0.1, qb, function (v) { qb = v; draw(); }, function (v) { return fmt(v, 1) + " MeV"; });
+    slider(body, "Alpha energy of the nucleus beta decay would make", -3, 8, 0.1, qd, function (v) { qd = v; draw(); }, function (v) { return fmt(v, 1) + " MeV"; });
+  };
+
   var CHECKS = {
     // Each returns true when the figure's state answers its problem.
     priceBetween: function (st, p) { return st && st.price >= p.lo && st.price <= p.hi; },
@@ -1877,7 +1986,11 @@
     waveSize: function (st, p) { return st && st.lamKpc >= p.lo && st.lamKpc <= p.hi; },
     holdLine: function (st, p) { return st && !st.hike && Math.abs(st.shock - p.shock) < 1e-6 && st.y2 <= p.max + 1e-9 && st.p >= p.minP - 1e-9; },
     shareNear: function (st, p) { return st && st.share >= p.lo - 1e-9 && st.share <= p.hi + 1e-9; },
-    avgNear: function (st, p) { return st && st.persist === p.persist && st.quit === p.quit && Math.abs(st.avg - p.avg) <= p.tol + 1e-9; }
+    avgNear: function (st, p) { return st && st.persist === p.persist && st.quit === p.quit && Math.abs(st.avg - p.avg) <= p.tol + 1e-9; },
+    truceHolds: function (st, p) { return st && st.g === p.g && st.c === p.c && st.holds && st.p <= p.maxP; },
+    bondLoss: function (st, p) { return st && Math.abs(st.y0 - p.y0) < 1e-9 && st.d === p.d && st.total < 0 && st.dy <= p.maxDy + 1e-9; },
+    flipNear: function (st, p) { return st && st.cut === p.cut && Math.abs(st.flip - p.flip) <= p.tol; },
+    onlyAB: function (st) { return st && !st.aOpen && !st.bOpen && st.abOpen; }
   };
   function problem(node, p) {
     problemCount++;
